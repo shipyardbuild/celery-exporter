@@ -1,8 +1,8 @@
 .PHONY: help clean test
 .DEFAULT_GOAL := help
 
-DOCKER_REPO="ovalmoney/celery-exporter"
-DOCKER_VERSION="latest"
+DOCKER_REPO="shipyardbuild/celery-prometheus-exporter"
+DOCKER_VERSION="1.1.0"
 
 define PRINT_HELP_PYSCRIPT
 import re, sys
@@ -32,7 +32,7 @@ docker_build: ## Build Docker file
 		--build-arg DOCKER_REPO=${DOCKER_REPO} \
 		--build-arg VERSION=${DOCKER_VERSION} \
 		--build-arg VCS_REF=`git rev-parse --short HEAD` \
-		--build-arg BUILD_DATE=`date -u +”%Y-%m-%dT%H:%M:%SZ”` \
+		--build-arg BUILD_DATE=`date -u +%Y-%m-%dT%H:%M:%SZ` \
 		-f ./Dockerfile \
 		-t ${DOCKER_REPO}:${DOCKER_VERSION} \
 		.

@@ -2,8 +2,9 @@
 !Cargo.toml
 !Cargo.lock
 !src
-!setup.py
+!pyproject.toml
 !README.md
 !celery_exporter
 !requirements
+!test
 __pycache__

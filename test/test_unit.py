@@ -3,6 +3,7 @@ from time import time
 import celery
 import celery.states
 
+from celery.app.control import Inspect
 from celery.events import Event
 from celery.utils import uuid
 from prometheus_client import REGISTRY
@@ -24,8 +25,8 @@ from celery_test_utils import BaseTest, get_celery_app
 class TestMockedCelery(BaseTest):
     def setUp(self):
         self.app = get_celery_app()
-        with patch("celery.task.control.inspect.conf") as tasks:
-            with patch("celery.task.control.inspect.registered_tasks") as registered:
+        with patch.object(Inspect, "conf") as tasks:
+            with patch.object(Inspect, "registered_tasks") as registered:
                 tasks.return_value = {
                     "celery@d6f95e9e24fc": {
                         "task_routes": {"my_task": {}, "trial": {"queue": "deadbeef"}}

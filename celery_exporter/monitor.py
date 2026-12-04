@@ -119,8 +119,8 @@ def setup_metrics(app, namespace):
 
     if not config:  # pragma: no cover
         for metric in TASKS.collect():
-            for name, labels, cnt, timestamp, exemplar in metric.samples:
-                TASKS.labels(**labels)
+            for sample in metric.samples:
+                TASKS.labels(**sample.labels)
     else:
         for task, queue in config.items():
             LATENCY.labels(namespace=namespace, name=task, queue=queue)

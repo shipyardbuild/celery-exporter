@@ -1,34 +1,43 @@
-FROM python:3.6-alpine as base-image
+# Python 3.13.18 on Alpine 3.24. Pinned by digest so rebuilds are reproducible;
+# bump the tag and digest together.
+ARG PYTHON_IMAGE=python:3.13.18-alpine3.24@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e
+
+FROM ${PYTHON_IMAGE} AS base-image
 
 ENV LANG=C.UTF-8
 
-RUN apk add libgcc
+# Pick up Alpine security fixes released after the base image was built.
+# libgcc is needed at runtime by the Rust extension.
+RUN apk upgrade --no-cache && apk add --no-cache libgcc
 
-FROM base-image as build-rs
-
-ENV RUSTUP_HOME=/usr/local/rustup \
-    CARGO_HOME=/usr/local/cargo \
-    PATH=/usr/local/cargo/bin:$PATH
+FROM base-image AS build-rs
 
 WORKDIR /src
 
-RUN apk add --no-cache alpine-sdk bash && \
-    wget "https://sh.rustup.rs" -O rustup-init && \
-    chmod +x ./rustup-init && \
-    ./rustup-init -y --no-modify-path --default-toolchain stable --default-host x86_64-unknown-linux-musl && \
-    rm -rf rustup-init && \
-    wget "https://github.com/PyO3/maturin/releases/download/v0.8.3/maturin-v0.8.3-x86_64-unknown-linux-musl.tar.gz" -O maturin.tar.gz && \
-    tar -C /usr/local/cargo/bin -zxf maturin.tar.gz && \
-    rm -rf maturin.tar.gz
+# Alpine's own Rust toolchain: no rustup download, works on amd64 and arm64.
+RUN apk add --no-cache cargo musl-dev && \
+    pip install --no-cache-dir maturin==1.16.0
 
-COPY Cargo.toml Cargo.lock README.md ./
+COPY Cargo.toml Cargo.lock pyproject.toml README.md ./
 COPY src/ ./src
 COPY celery_exporter/  ./celery_exporter/
 
-RUN RUSTFLAGS="-C target-feature=-crt-static" maturin build --target x86_64-unknown-linux-musl --release --manylinux off -o /src/wheelhouse
+# Plain linux tag: the wheel only runs in the app stage below, which has libgcc,
+# so there is nothing to bundle.
+RUN maturin build --release --locked --compatibility linux --out /src/wheelhouse
 
-FROM base-image as app
-LABEL maintainer="Fabio Todaro <fbregist@gmail.com>"
+# Runs the unit tests against the built wheel: docker build --target test .
+FROM base-image AS test
+
+WORKDIR /app/
+COPY requirements/ ./requirements
+RUN pip install --no-cache-dir -r ./requirements/requirements_test.txt
+COPY --from=build-rs /src/wheelhouse/ /app/wheelhouse/
+RUN pip install --no-cache-dir --no-deps wheelhouse/*.whl
+COPY test/ ./test
+RUN python -m pytest -q test/
+
+FROM base-image AS app
 
 ARG BUILD_DATE
 ARG DOCKER_REPO
@@ -41,16 +50,23 @@ LABEL org.label-schema.schema-version="1.0" \
       org.label-schema.version=$VERSION \
       org.label-schema.description="Prometheus metrics exporter for Celery" \
       org.label-schema.vcs-ref=$VCS_REF \
-      org.label-schema.vcs-url="https://github.com/OvalMoney/celery-exporter"
+      org.label-schema.vcs-url="https://github.com/shipyardbuild/celery-exporter"
 
 WORKDIR /app/
 
-COPY --from=build-rs /src/wheelhouse/ /app/wheelhouse/
-
 COPY requirements/ ./requirements
-RUN pip install -r ./requirements/requirements.txt
+RUN pip install --no-cache-dir -r ./requirements/requirements.txt
 
-RUN pip install wheelhouse/*
+COPY --from=build-rs /src/wheelhouse/ /app/wheelhouse/
+# pip is not needed at runtime, and its vendored urllib3, msgpack and
+# setuptools are what scanners flag, so it is removed once installs are done.
+RUN pip install --no-cache-dir --no-deps wheelhouse/*.whl && \
+    rm -rf wheelhouse && \
+    pip check && \
+    pip uninstall -y pip
+
+RUN adduser -D -H -u 10001 exporter
+USER 10001
 
 ENTRYPOINT ["celery-exporter"]
 CMD []

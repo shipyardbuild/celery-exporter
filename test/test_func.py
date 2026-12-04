@@ -2,6 +2,7 @@ from unittest.mock import patch, MagicMock
 from celery_test_utils import BaseTest
 
 import celery
+from celery.app.control import Inspect
 import celery_exporter.monitor
 from celery_exporter.core import CeleryExporter
 
@@ -12,7 +13,7 @@ worker_thread_mock = MagicMock(spec=celery_exporter.monitor.WorkerMonitoringThre
 event_thread_mock = MagicMock(spec=celery_exporter.monitor.EnableEventsThread)
 
 
-@patch("celery.task.control.inspect.registered_tasks", {"worker1": [BaseTest.task]})
+@patch.object(Inspect, "registered_tasks", {"worker1": [BaseTest.task]})
 @patch(
     "celery_exporter.core.prometheus_client.start_http_server", prom_http_server_mock
 )

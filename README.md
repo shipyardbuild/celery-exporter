@@ -3,7 +3,7 @@
 [![Travis CI](https://img.shields.io/travis/OvalMoney/celery-exporter.svg?style=flat)](https://travis-ci.org/OvalMoney/celery-exporter)
 [![Docker Hub](https://img.shields.io/docker/cloud/automated/ovalmoney/celery-exporter.svg?style=flat)](https://hub.docker.com/r/ovalmoney/celery-exporter/)
 
-Celery Exporter is a Prometheus metrics exporter for Celery 4, written in python.
+Celery Exporter is a Prometheus metrics exporter for Celery 5, written in Python with a Rust extension.
 
 Here the list of exposed metrics:
 
