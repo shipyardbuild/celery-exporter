@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Unit tests
+        run: docker build --target test .
+
+      - name: Build image
+        run: docker build --target app -t celery-exporter:ci .
+
+      - name: Smoke test /metrics against Redis
+        run: |
+          set -eu
+          docker network create ce-ci
+          docker run -d --name ce-redis --network ce-ci redis:7.4-alpine
+          docker run -d --name ce-exp --network ce-ci -p 9540:9540 \
+            -e CELERY_EXPORTER_BROKER_URL=redis://ce-redis:6379/0 \
+            celery-exporter:ci --enable-events
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:9540/metrics > metrics.txt; then break; fi
+            sleep 1
+          done
+          grep '^celery_workers{namespace="celery"}' metrics.txt
+          for i in $(seq 1 30); do
+            if docker logs ce-exp 2>&1 | grep -q 'Connected to redis://ce-redis'; then exit 0; fi
+            sleep 1
+          done
+          echo "exporter never connected to Redis"; exit 1
+
+      - name: Exporter logs
+        if: always()
+        run: docker logs ce-exp || true

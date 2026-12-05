@@ -31,6 +31,19 @@ class TaskThread(threading.Thread):
     def run(self):  # pragma: no cover
         self._monitor()
 
+    def _handle_event(self, evt):
+        """
+        Process one event, skipping it if it is malformed. Without this, the
+        error escapes Receiver.capture, the connection is torn down and events
+        are lost while _monitor reconnects.
+        """
+        try:
+            self._process_event(evt)
+        except (KeyError, TypeError):
+            self.log.exception(
+                "Skipping malformed event of type %r", evt.get("type")
+            )
+
     def _process_event(self, evt):
         (name, queue, latency) = self._state.latency(evt)
         if latency is not None:
@@ -54,7 +67,7 @@ class TaskThread(threading.Thread):
             try:
                 with self._app.connection() as conn:
                     recv = self._app.events.Receiver(
-                        conn, handlers={"*": self._process_event}
+                        conn, handlers={"*": self._handle_event}
                     )
                     setup_metrics(self._app, self._namespace)
                     self.log.info("Start capturing events...")
@@ -119,8 +132,8 @@ def setup_metrics(app, namespace):
 
     if not config:  # pragma: no cover
         for metric in TASKS.collect():
-            for name, labels, cnt, timestamp, exemplar in metric.samples:
-                TASKS.labels(**labels)
+            for sample in metric.samples:
+                TASKS.labels(**sample.labels)
     else:
         for task, queue in config.items():
             LATENCY.labels(namespace=namespace, name=task, queue=queue)

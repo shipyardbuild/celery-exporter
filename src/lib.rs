@@ -1,14 +1,22 @@
 use lru::LruCache;
 use std::collections::HashMap;
 use std::fmt;
+use std::num::NonZeroUsize;
 
 use pyo3::prelude::*;
+use pyo3::exceptions::{PyKeyError, PyValueError};
 use pyo3::types::PyDict;
 
-static CELERY_MISSING_DATA: &'static str = "undefined";
+static CELERY_MISSING_DATA: &str = "undefined";
 
 type CollectOutcome = (Option<String>, Option<String>, Option<f64>, Option<String>); // name, state, runtime, queue
 type LatencyOutcome = (Option<String>, Option<String>, Option<f64>);
+
+fn event_type(evt: &Bound<'_, PyDict>) -> PyResult<String> {
+    evt.get_item("type")?
+        .ok_or_else(|| PyKeyError::new_err("Invalid Event: missing type"))?
+        .extract()
+}
 
 fn is_task_event(kind: &str) -> bool {
     if kind.contains("task") {
@@ -39,15 +47,11 @@ impl Default for Task {
 }
 
 impl Task {
-    fn update_from_event(&mut self, evt: &PyDict) -> PyResult<()> {
-        let kind: String = evt
-            .get_item("type")
-            .expect("Invalid Event: missing type")
-            .extract()?;
-        let splitted = kind.split("-");
-        let state = splitted.collect::<Vec<&str>>()[1];
-        let uuid = evt.get_item("uuid");
-        let name = evt.get_item("name");
+    fn update_from_event(&mut self, evt: &Bound<'_, PyDict>) -> PyResult<()> {
+        let kind = event_type(evt)?;
+        let state = kind.split('-').nth(1).unwrap_or("");
+        let uuid = evt.get_item("uuid")?;
+        let name = evt.get_item("name")?;
 
         if is_task_event(&kind) {
             if let Some(u) = uuid {
@@ -55,14 +59,13 @@ impl Task {
             }
             self.state = TaskState::from_event(state);
             self.local_received = evt
-                .get_item("local_received")
-                .expect("Invalid Event: missing local_received")
+                .get_item("local_received")?
+                .ok_or_else(|| PyKeyError::new_err("Invalid Event: missing local_received"))?
                 .extract()?;
-            match name {
-                Some(n) => self.name = n.extract()?,
-                None => {}
+            if let Some(n) = name {
+                self.name = n.extract()?;
             }
-            if let Some(r) = evt.get_item("runtime") {
+            if let Some(r) = evt.get_item("runtime")? {
                 self.runtime = Some(r.extract()?);
             }
         }
@@ -116,20 +119,19 @@ struct CeleryState {
 #[pymethods]
 impl CeleryState {
     #[new]
-    fn new(max_tasks_in_memory: usize) -> Self {
-        CeleryState {
+    fn new(max_tasks_in_memory: usize) -> PyResult<Self> {
+        let cap = NonZeroUsize::new(max_tasks_in_memory)
+            .ok_or_else(|| PyValueError::new_err("max_tasks_in_memory must be greater than 0"))?;
+        Ok(CeleryState {
             event_count: 0,
             task_count: 0,
             queue_by_task: HashMap::new(),
-            tasks: LruCache::new(max_tasks_in_memory),
-        }
+            tasks: LruCache::new(cap),
+        })
     }
 
-    fn collect(&mut self, evt: &PyDict) -> PyResult<CollectOutcome> {
-        let kind: String = evt
-            .get_item("type")
-            .expect("Invalid Event: missing type")
-            .extract()?;
+    fn collect(&mut self, evt: &Bound<'_, PyDict>) -> PyResult<CollectOutcome> {
+        let kind = event_type(evt)?;
 
         if !is_task_event(&kind) {
             return Ok((None, None, None, None));
@@ -160,7 +162,7 @@ impl CeleryState {
                 let task_mut = self.tasks.get_mut(&task.uuid).unwrap();
                 task_mut.state = task.state;
                 let name: String = task_mut.name.clone();
-                match evt.get_item("queue") {
+                match evt.get_item("queue")? {
                     Some(q) => {
                         self.queue_by_task.insert(name.to_string(), q.extract()?);
                     }
@@ -177,11 +179,8 @@ impl CeleryState {
         }
     }
 
-    fn latency(&mut self, evt: &PyDict) -> PyResult<LatencyOutcome> {
-        let kind: String = evt
-            .get_item("type")
-            .expect("Invalid Event: missing type")
-            .extract()?;
+    fn latency(&mut self, evt: &Bound<'_, PyDict>) -> PyResult<LatencyOutcome> {
+        let kind = event_type(evt)?;
 
         if !is_task_event(&kind) {
             return Ok((None, None, None));
@@ -233,7 +232,7 @@ impl CeleryState {
 }
 
 #[pymodule]
-fn celery_exporter(_py: Python, m: &PyModule) -> PyResult<()> {
+fn celery_exporter(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<CeleryState>()?;
     Ok(())
 }
