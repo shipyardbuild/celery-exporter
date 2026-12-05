@@ -308,6 +308,52 @@ class TestMockedCelery(BaseTest):
             result = _gen_wildcards(case)
             assert result == expectation
 
+    def test_malformed_event_is_skipped(self):
+        task_name = "malformed_test_task"
+        labels = dict(
+            namespace=self.namespace,
+            name=task_name,
+            state=celery.states.PENDING,
+            queue=self.queue,
+        )
+        before = REGISTRY.get_sample_value("celery_tasks_total", labels=labels) or 0
+
+        m = TaskThread(
+            app=self.app, namespace=self.namespace, max_tasks_in_memory=self.max_tasks
+        )
+
+        with self.assertLogs("task-thread", level="ERROR") as logs:
+            # Missing local_received raises KeyError in the Rust state.
+            m._handle_event(
+                Event("task-sent", uuid=uuid(), name=task_name, queue=self.queue)
+            )
+            # A non-numeric local_received raises TypeError.
+            m._handle_event(
+                Event(
+                    "task-sent",
+                    uuid=uuid(),
+                    name=task_name,
+                    queue=self.queue,
+                    local_received="not-a-number",
+                )
+            )
+        assert len(logs.records) == 2
+        assert all("task-sent" in r.getMessage() for r in logs.records)
+
+        m._handle_event(
+            Event(
+                "task-sent",
+                uuid=uuid(),
+                name=task_name,
+                queue=self.queue,
+                local_received=time(),
+            )
+        )
+        assert (
+            REGISTRY.get_sample_value("celery_tasks_total", labels=labels)
+            == before + 1
+        )
+
     def _assert_task_states(self, states, cnt):
         for state in states:
             task_by_name_label = dict(
