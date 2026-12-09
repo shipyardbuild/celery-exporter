@@ -4,7 +4,7 @@
 # Core pulls the exporter from here (shipyard/settings.py, docker-compose.yml).
 # Release a new tag; never overwrite one that is already deployed.
 DOCKER_REPO="us-east4-docker.pkg.dev/shipyard-infra/shipyardbuild/celery-prometheus-exporter"
-DOCKER_VERSION="1.1.0"
+DOCKER_VERSION="1.1.1"
 
 define PRINT_HELP_PYSCRIPT
 import re, sys
