@@ -11,8 +11,9 @@ ENV LANG=C.UTF-8
 # The version floors make the build fail, rather than ship a known CVE, if the
 # mirror ever serves an older package:
 #   sqlite-libs 3.54.1-r0: CVE-2026-119373, CVE-2026-119374, CVE-2026-119379
+#   sqlite-libs 3.54.1-r1: CVE-2026-119586
 RUN apk upgrade --no-cache && \
-    apk add --no-cache libgcc 'sqlite-libs>=3.54.1-r0'
+    apk add --no-cache libgcc 'sqlite-libs>=3.54.1-r1'
 
 FROM base-image AS build-rs
 
